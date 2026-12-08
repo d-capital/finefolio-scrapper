@@ -5,7 +5,9 @@ from pytz import timezone
 from jobs import (
     moex_data_update,
     moex_beta_update,
-    us_data_update
+    us_data_update,
+    moex_price_earnings_update,
+    us_price_earnings_update,
 )
 
 from apscheduler.schedulers.background import BackgroundScheduler
@@ -41,6 +43,15 @@ scheduler.add_job(
     minute=00,
     timezone=moscow_tz,
     id='daily_12pm_moscow_moex_beta')
+
+scheduler.add_job(
+    us_price_earnings_update.run_update,
+    'cron',
+    #day_of_week='sun',
+    hour=17,
+    minute=47,
+    timezone=moscow_tz,
+    id='daily_12pm_moscow_us_price_earnings')
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
