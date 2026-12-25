@@ -1,3 +1,5 @@
+import logging
+
 import requests
 
 from selenium import webdriver
@@ -15,6 +17,9 @@ from datetime import datetime, timedelta
 
 import re
 from jobs.api_client import API_BASE_URL, get_authorization_headers
+
+TARGET_YEAR = 2026
+logger = logging.getLogger(__name__)
 
 def clean_text(txt: str) -> str:
     """Remove invisible Unicode formatting chars and normalize minus/dashes."""
@@ -99,12 +104,12 @@ def find_last_element(elements: list[WebElement], suffix_set='billion') -> float
             return 0.0
     return 0.0 
 
-def find_latest_annual_fcf(header_cells: list[str], fcf_rows: list[WebElement]):
+def find_latest_annual_fcf(header_cells: list[str], fcf_rows: list[WebElement], year: int = TARGET_YEAR):
     if not fcf_rows:
         return None
 
     try:
-        year_index = header_cells.index("2025")
+        year_index = header_cells.index(str(year))
     except ValueError:
         return None
 
@@ -165,7 +170,7 @@ def get_submitted_files():
     return stocks_to_update
 
 
-def get_net_income_for_years(symbol, target_years=("2025")):
+def get_net_income_for_years(symbol, target_year: int = TARGET_YEAR):
     options = Options()
     # Direct Selenium to the native Debian package locations
     options.binary_location = "/usr/bin/chromium" 
@@ -183,10 +188,28 @@ def get_net_income_for_years(symbol, target_years=("2025")):
         EC.presence_of_element_located((By.CSS_SELECTOR, "table[class*='simple-little-table financials']"))
     )
 
+    header_cells = []
+    for row in table.find_elements(By.CSS_SELECTOR, "tr"):
+        cell_texts = [
+            clean_text(cell.text)
+            for cell in row.find_elements(By.CSS_SELECTOR, "th, td")
+        ]
+        year_count = sum(1 for text in cell_texts if re.fullmatch(r"\d{4}", text))
+        if year_count > sum(1 for text in header_cells if re.fullmatch(r"\d{4}", text)):
+            header_cells = cell_texts
+
+    net_income = None
     items = table.find_elements(By.CSS_SELECTOR, "tr[field*='net_income']")
-    if len(items)>0:
-        children = items[0].find_elements(By.CSS_SELECTOR, "td")
-        net_income = text_to_number(children[5].text.strip())
+    if items:
+        try:
+            year_index = header_cells.index(str(target_year))
+        except ValueError:
+            pass
+        else:
+            children = items[0].find_elements(By.CSS_SELECTOR, "td")
+            value_index = year_index + 1
+            if value_index < len(children):
+                net_income = text_to_number(children[value_index].text.strip())
     eps_row = table.find_elements(By.CSS_SELECTOR, "tr[field='eps']")
     eps = find_eps_ttm(eps_row, suffix_set=None)
     print("EPS: "+str(eps))
@@ -200,25 +223,8 @@ def get_net_income_for_years(symbol, target_years=("2025")):
         equity_row = table.find_elements(By.CSS_SELECTOR, "tr[field='bank_assets']")
     equity = find_last_element(equity_row,'billion')
     print("Equity: "+str(equity))
-    header_cells = []
-    for row in table.find_elements(By.CSS_SELECTOR, "tr"):
-        cell_texts = [
-            clean_text(cell.text)
-            for cell in row.find_elements(By.CSS_SELECTOR, "th, td")
-        ]
-        year_count = sum(
-            1
-            for text in cell_texts
-            if text in {"2019", "2020", "2021", "2022", "2023", "2024", "2025"}
-        )
-        if year_count > sum(
-            1
-            for text in header_cells
-            if text in {"2019", "2020", "2021", "2022", "2023", "2024", "2025"}
-        ):
-            header_cells = cell_texts
     fcf_row = table.find_elements(By.CSS_SELECTOR, "tr[field='fcf']")
-    fcf = find_latest_annual_fcf(header_cells, fcf_row)
+    fcf = find_latest_annual_fcf(header_cells, fcf_row, target_year)
     print("FCF: "+str(fcf))
     dividends_row = table.find_elements(By.CSS_SELECTOR, "tr[field='div_yield']")
     dividends = find_last_element(dividends_row, suffix_set=None)
@@ -235,6 +241,8 @@ def get_net_income_for_years(symbol, target_years=("2025")):
     return net_income, eps, debt, equity, fcf, dividends, interest_expenses, net_debt
 
 def run_update():
+    from jobs.moex_price_earnings_update import get_price_earnings
+
     stocks_to_update = get_submitted_files()
     if len(stocks_to_update) > 0:
         print(stocks_to_update)
@@ -245,10 +253,10 @@ def run_update():
             if len(ticker_row)>0:
                 financials = get_net_income_for_years(ticker)
                 if financials[0] is not None:
-                    net_income_2025 = int(financials[0])
+                    net_income_2026 = int(financials[0])
                     net_income_payload = {
-                        'year': 2025,
-                        'value': net_income_2025
+                        'year': TARGET_YEAR,
+                        'value': net_income_2026
                     }
                     net_income_response = requests.post(
                         f'{API_BASE_URL}/valuation/MOEX/{ticker}/net-income',
@@ -257,12 +265,12 @@ def run_update():
                         headers=get_authorization_headers(),
                     )
                     if net_income_response.status_code == 200:
-                        print(f"Successfully updated net income for {ticker} for 2025")
+                        print(f"Successfully updated net income for {ticker} for {TARGET_YEAR}")
                     else:
-                        print(f"Failed to update net income for {ticker} for 2025")
+                        print(f"Failed to update net income for {ticker} for {TARGET_YEAR}")
                 if financials[4] is not None:
                     free_cash_flow_payload = {
-                        'year': 2025,
+                        'year': TARGET_YEAR,
                         'value': int(financials[4])
                     }
                     free_cash_flow_response = requests.post(
@@ -272,9 +280,9 @@ def run_update():
                         headers=get_authorization_headers(),
                     )
                     if free_cash_flow_response.status_code == 200:
-                        print(f"Successfully updated free cash flow for {ticker} for 2025")
+                        print(f"Successfully updated free cash flow for {ticker} for {TARGET_YEAR}")
                     else:
-                        print(f"Failed to update free cash flow for {ticker} for 2025")
+                        print(f"Failed to update free cash flow for {ticker} for {TARGET_YEAR}")
                 payload = {}
                 if financials[1] is not None:
                     eps = int(financials[1])
@@ -310,6 +318,36 @@ def run_update():
                         print(f"Successfully updated {ticker}")
                     else:
                         print(f"Failed to update {ticker}")
+
+                try:
+                    price_earnings_by_year = get_price_earnings(ticker)
+                except Exception:
+                    logger.exception("Failed to scrape P/E for MOEX %s", ticker)
+                    price_earnings_by_year = {}
+
+                for year, value in price_earnings_by_year.items():
+                    try:
+                        response = requests.post(
+                            f'{API_BASE_URL}/valuation/MOEX/{ticker}/price-earnings',
+                            json={"year": year, "value": value},
+                            timeout=20,
+                            headers=get_authorization_headers(),
+                        )
+                    except requests.RequestException:
+                        logger.exception(
+                            "Failed to submit P/E for MOEX %s in %s", ticker, year
+                        )
+                        continue
+
+                    if response.status_code == 200:
+                        logger.info("Updated P/E for MOEX %s in %s", ticker, year)
+                    else:
+                        logger.error(
+                            "P/E update failed for MOEX %s in %s: HTTP %s",
+                            ticker,
+                            year,
+                            response.status_code,
+                        )
                 print("finished: " + ticker)
             else:
                 print("ticker not found in file: " + ticker)

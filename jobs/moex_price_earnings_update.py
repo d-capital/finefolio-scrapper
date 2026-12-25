@@ -17,7 +17,7 @@ from jobs.moex_data_update import clean_text, text_to_number
 logger = logging.getLogger(__name__)
 
 TICKER_FILE = Path(__file__).resolve().parent.parent / "moex_data.csv"
-TARGET_YEARS = range(2019, 2026)
+TARGET_YEARS = range(2019, 2027)
 
 
 def load_tickers() -> list[str]:

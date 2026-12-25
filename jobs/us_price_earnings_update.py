@@ -16,8 +16,8 @@ from jobs.us_data_update import clean_text, text_to_number
 
 logger = logging.getLogger(__name__)
 
-TICKER_FILE = Path(__file__).resolve().parent.parent / "net_income_nyse_nasdaq.csv"
-TARGET_YEARS = range(2019, 2026)
+TICKER_FILE = Path(__file__).resolve().parent.parent / "net_income_nyse_nasdaq.csv.csv"
+TARGET_YEARS = range(2019, 2027)
 PRICE_EARNINGS_DATA_NAME = "Price to earnings ratio"
 
 
@@ -86,8 +86,9 @@ def get_price_earnings(exchange: str, ticker: str) -> dict[int, float]:
             EC.presence_of_element_located((By.CSS_SELECTOR, 'div[class*="tableWrap"]'))
         )
         header_row = table.find_elements(By.CSS_SELECTOR, 'div[class*="stickyContainer"]')[0]
+        values_row = header_row.find_elements(By.CSS_SELECTOR, 'div[class*="values"]')[0]
         annual_years = set()
-        for element in header_row.find_elements(By.CSS_SELECTOR, "span"):
+        for element in values_row.find_elements(By.CSS_SELECTOR, 'div[class*="value"]'):
             year = clean_text(element.text)
             if re.fullmatch(r"\d{4}", year):
                 annual_years.add(int(year))

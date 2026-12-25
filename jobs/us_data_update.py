@@ -18,6 +18,8 @@ from jobs.api_client import API_BASE_URL, get_authorization_headers
 
 logger = logging.getLogger(__name__)
 
+TARGET_YEAR = 2026
+
 interest_expense_url = "https://www.tradingview.com/symbols/NASDAQ-TSLA/financials-income-statement/?selected=total_revenue%2Cgross_profit%2Coper_income%2Cpretax_income%2Ctotal_non_oper_income%2Cinterest_expense_on_debt"
 interest_expense_data_name = "Interest expense on debt"
 
@@ -129,7 +131,7 @@ def text_to_number(txt, suffix_set='billion') -> float:
         return int(num)
     return float(num)
 
-def get_interest_expense(exchange:str, tickers:list[str]):
+def get_interest_expense(exchange:str, tickers:list[str], year: int = TARGET_YEAR):
     for ticker in tickers:
         options = Options()
         options.binary_location = "/usr/bin/chromium"
@@ -145,9 +147,9 @@ def get_interest_expense(exchange:str, tickers:list[str]):
                 EC.presence_of_element_located((By.CSS_SELECTOR, "div[class*='tableWrap']"))
             )
             header_row = table.find_elements(By.CSS_SELECTOR, 'div[class*="stickyContainer"]')[0]
-            year_2025 = header_row.find_elements(By.XPATH, "//span[contains(@class, 'conten') and contains(text(), '2025')]")
-            year_2026 = header_row.find_elements(By.XPATH, "//span[contains(@class, 'conten') and contains(text(), '2026')]")
-            if len(year_2025) > 0 and len(year_2026) <= 0:
+            target_year = header_row.find_elements(By.XPATH, f"//span[contains(@class, 'conten') and contains(text(), '{year}')]")
+            next_year = header_row.find_elements(By.XPATH, f"//span[contains(@class, 'conten') and contains(text(), '{year + 1}')]")
+            if len(target_year) > 0 and len(next_year) <= 0:
                 interest_row = driver.find_elements(By.CSS_SELECTOR, f'[data-name="{interest_expense_data_name}"]')
                 if not interest_row:
                     interest_row = driver.find_elements(By.CSS_SELECTOR, '[data-name="Interest expense"]')
@@ -168,7 +170,7 @@ def get_interest_expense(exchange:str, tickers:list[str]):
             return None
 
 
-def get_net_income(exchange:str,tickers:list[str]):
+def get_net_income(exchange:str,tickers:list[str], year: int = TARGET_YEAR):
     for ticker in tickers:
         options = Options()
         # Direct Selenium to the native Debian package locations
@@ -184,9 +186,9 @@ def get_net_income(exchange:str,tickers:list[str]):
         try:
             table = WebDriverWait(driver, 5).until(EC.presence_of_element_located((By.CSS_SELECTOR, "div[class*='tableWrap']")))
             header_row = table.find_elements(By.CSS_SELECTOR, 'div[class*="stickyContainer"]')[0]   
-            year_2025 = header_row.find_elements(By.XPATH, "//span[contains(@class, 'conten') and contains(text(), '2025')]")
-            year_2026 = header_row.find_elements(By.XPATH, "//span[contains(@class, 'conten') and contains(text(), '2026')]")
-            if len(year_2025)>0 and len(year_2026)<=0:
+            target_year = header_row.find_elements(By.XPATH, f"//span[contains(@class, 'conten') and contains(text(), '{year}')]")
+            next_year = header_row.find_elements(By.XPATH, f"//span[contains(@class, 'conten') and contains(text(), '{year + 1}')]")
+            if len(target_year)>0 and len(next_year)<=0:
                 net_income_row = driver.find_elements(By.CSS_SELECTOR, '[data-name="Net income"]')
                 values = net_income_row[0].find_elements(By.CSS_SELECTOR, "div[class*='container']")  
                 value = text_to_number(clean_text(values[-2].text).split(" ")[0])
@@ -251,15 +253,17 @@ def get_free_cash_flow_for_year(exchange: str, ticker: str, year: int):
             driver.quit()
 
 def run_update():
+    from jobs.us_price_earnings_update import get_price_earnings
+
     timestamp = get_timestamp_a_week_ago()
     tickers = get_tickers(timestamp=timestamp)
     #NYSE
     for ticker in tickers:  
-        net_income_2025 = get_net_income(ticker["exchange"],[ticker["ticker"]])
-        if net_income_2025 is not None:
+        net_income_2026 = get_net_income(ticker["exchange"],[ticker["ticker"]])
+        if net_income_2026 is not None:
             net_income_payload = {
-                                'year': 2025,
-                                'value': net_income_2025
+                                'year': TARGET_YEAR,
+                                'value': net_income_2026
                             }
             net_income_response = requests.post(
                 f'{API_BASE_URL}/valuation/{ticker["exchange"]}/{ticker["ticker"]}/net-income',
@@ -268,17 +272,17 @@ def run_update():
                                 headers=get_authorization_headers(),
                             )
             if net_income_response.status_code == 200:
-                print(f"Successfully updated net income for {ticker} for 2025")
+                print(f"Successfully updated net income for {ticker} for {TARGET_YEAR}")
             else:
-                print(f"Failed to update net income for {ticker} for 2025")
+                print(f"Failed to update net income for {ticker} for {TARGET_YEAR}")
 
-        free_cash_flow_2025 = get_free_cash_flow_for_year(
-            ticker["exchange"], ticker["ticker"], 2025
+        free_cash_flow_2026 = get_free_cash_flow_for_year(
+            ticker["exchange"], ticker["ticker"], TARGET_YEAR
         )
-        if free_cash_flow_2025 is not None:
+        if free_cash_flow_2026 is not None:
             free_cash_flow_payload = {
-                "year": 2025,
-                "value": free_cash_flow_2025,
+                "year": TARGET_YEAR,
+                "value": free_cash_flow_2026,
             }
             free_cash_flow_response = requests.post(
                 f'{API_BASE_URL}/valuation/{ticker["exchange"]}/{ticker["ticker"]}/free-cash-flow',
@@ -287,13 +291,13 @@ def run_update():
                 headers=get_authorization_headers(),
             )
             if free_cash_flow_response.status_code == 200:
-                print(f"Successfully updated free cash flow for {ticker} for 2025")
+                print(f"Successfully updated free cash flow for {ticker} for {TARGET_YEAR}")
             else:
-                print(f"Failed to update free cash flow for {ticker} for 2025")
+                print(f"Failed to update free cash flow for {ticker} for {TARGET_YEAR}")
 
-        interest_expense_2025 = get_interest_expense(ticker["exchange"],[ticker["ticker"]])
-        if interest_expense_2025 is not None:
-            interest_expense_payload = {'interestExpense': interest_expense_2025}
+        interest_expense_2026 = get_interest_expense(ticker["exchange"],[ticker["ticker"]])
+        if interest_expense_2026 is not None:
+            interest_expense_payload = {'interestExpense': interest_expense_2026}
             interest_expense_response = requests.patch(
                 f'{API_BASE_URL}/asset-fundamentals/{ticker["exchange"]}/{ticker["ticker"]}',
                 json=interest_expense_payload,
@@ -301,7 +305,52 @@ def run_update():
                 headers=get_authorization_headers(),
             )
             if interest_expense_response.status_code == 200:
-                print(f"Successfully updated interest expense for {ticker} for 2025")
+                print(f"Successfully updated interest expense for {ticker} for {TARGET_YEAR}")
             else:
-                print(f"Failed to update interest expense for {ticker} for 2025")
+                print(f"Failed to update interest expense for {ticker} for {TARGET_YEAR}")
+
+        try:
+            price_earnings_by_year = get_price_earnings(
+                ticker["exchange"], ticker["ticker"]
+            )
+        except Exception:
+            logger.exception(
+                "Failed to scrape P/E for %s %s",
+                ticker["exchange"],
+                ticker["ticker"],
+            )
+            continue
+
+        for year, value in price_earnings_by_year.items():
+            try:
+                response = requests.post(
+                    f'{API_BASE_URL}/valuation/{ticker["exchange"]}/{ticker["ticker"]}/price-earnings',
+                    json={"year": year, "value": value},
+                    timeout=20,
+                    headers=get_authorization_headers(),
+                )
+            except requests.RequestException:
+                logger.exception(
+                    "Failed to submit P/E for %s %s in %s",
+                    ticker["exchange"],
+                    ticker["ticker"],
+                    year,
+                )
+                continue
+
+            if response.status_code == 200:
+                logger.info(
+                    "Updated P/E for %s %s in %s",
+                    ticker["exchange"],
+                    ticker["ticker"],
+                    year,
+                )
+            else:
+                logger.error(
+                    "P/E update failed for %s %s in %s: HTTP %s",
+                    ticker["exchange"],
+                    ticker["ticker"],
+                    year,
+                    response.status_code,
+                )
     
