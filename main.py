@@ -42,6 +42,7 @@ scheduler.add_job(
     timezone=moscow_tz,
     id='daily_12pm_moscow_moex_beta')
 
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     scheduler.start()
